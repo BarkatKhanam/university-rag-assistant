@@ -4,8 +4,8 @@ import ollama
 import fitz  # pymupdf
 
 DATA_DIR = "data"
-CHUNK_SIZE = 500      # words per chunk
-CHUNK_OVERLAP = 50
+CHUNK_SIZE = 120     # words per chunk
+CHUNK_OVERLAP = 60
 
 def load_pdf_text(filepath):
     doc = fitz.open(filepath)
@@ -28,6 +28,10 @@ def chunk_text(text, chunk_size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
 
 def main():
     client = chromadb.PersistentClient(path="./chroma_db")
+    try:
+        client.delete_collection("university_docs")
+    except Exception:
+        pass
     collection = client.get_or_create_collection("university_docs")
 
     chunk_id = 0
@@ -51,7 +55,8 @@ def main():
                 ids=[f"chunk_{chunk_id}"]
             )
             chunk_id += 1
-            print(f"  Stored chunk {chunk_id}")
+            if chunk_id % 20 == 0:
+                print(f"  Stored {chunk_id} chunks...")
 
     print(f"Done. Stored {chunk_id} chunks total.")
 

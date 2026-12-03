@@ -32,3 +32,9 @@ serviceAccountKey.json
 
 # Logs
 *.log
+# Next.js build output (add before you create the frontend)
+.next/
+out/
+
+# Optional: keep the college handbook out of the public repo
+# backend/data/*.pdf

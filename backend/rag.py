@@ -8,7 +8,7 @@ load_dotenv()
 client = chromadb.PersistentClient(path="./chroma_db")
 collection = client.get_or_create_collection("university_docs")
 
-def retrieve(question, top_k=3):
+def retrieve(question, top_k=8):
     query_embedding = ollama.embeddings(model="nomic-embed-text", prompt=question)["embedding"]
     results = collection.query(query_embeddings=[query_embedding], n_results=top_k)
     docs = results["documents"][0]
@@ -49,7 +49,7 @@ def answer_question(question, mode="local"):
 
     return answer, sources
 
-# Quick manual test - remove or comment out later
+# Quick manual test - only runs when you do `python rag.py` directly
 if __name__ == "__main__":
     print("Ask questions about your handbook. Type 'exit' to quit.\n")
     while True:
