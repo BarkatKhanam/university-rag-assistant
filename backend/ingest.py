@@ -4,7 +4,7 @@ import ollama
 import fitz  # pymupdf
 
 DATA_DIR = "data"
-CHUNK_SIZE = 120     # words per chunk
+CHUNK_SIZE = 120      # words per chunk
 CHUNK_OVERLAP = 60
 
 def load_pdf_text(filepath):
@@ -21,10 +21,31 @@ def chunk_text(text, chunk_size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
     start = 0
     while start < len(words):
         end = start + chunk_size
-        chunk = " ".join(words[start:end])
-        chunks.append(chunk)
+        chunks.append(" ".join(words[start:end]))
         start += chunk_size - overlap
     return chunks
+
+def ingest_file(filepath, collection):
+    """Chunk, embed and store one PDF. Returns the number of chunks stored."""
+    filename = os.path.basename(filepath)
+
+    # Remove older chunks of the same file so re-uploads don't create duplicates
+    collection.delete(where={"source": filename})
+
+    text = load_pdf_text(filepath)
+    chunks = [c for c in chunk_text(text) if c.strip()]
+
+    for i, chunk in enumerate(chunks):
+        embedding = ollama.embeddings(model="nomic-embed-text", prompt=chunk)["embedding"]
+        collection.add(
+            embeddings=[embedding],
+            documents=[chunk],
+            metadatas=[{"source": filename}],
+            ids=[f"{filename}_{i}"],
+        )
+        if (i + 1) % 20 == 0:
+            print(f"  {filename}: stored {i + 1} chunks...")
+    return len(chunks)
 
 def main():
     client = chromadb.PersistentClient(path="./chroma_db")
@@ -34,31 +55,12 @@ def main():
         pass
     collection = client.get_or_create_collection("university_docs")
 
-    chunk_id = 0
+    total = 0
     for filename in os.listdir(DATA_DIR):
-        if not filename.endswith(".pdf"):
-            continue
-        filepath = os.path.join(DATA_DIR, filename)
-        print(f"Processing {filename}...")
-
-        text = load_pdf_text(filepath)
-        chunks = chunk_text(text)
-
-        for chunk in chunks:
-            if not chunk.strip():
-                continue
-            embedding = ollama.embeddings(model="nomic-embed-text", prompt=chunk)["embedding"]
-            collection.add(
-                embeddings=[embedding],
-                documents=[chunk],
-                metadatas=[{"source": filename}],
-                ids=[f"chunk_{chunk_id}"]
-            )
-            chunk_id += 1
-            if chunk_id % 20 == 0:
-                print(f"  Stored {chunk_id} chunks...")
-
-    print(f"Done. Stored {chunk_id} chunks total.")
+        if filename.lower().endswith(".pdf"):
+            print(f"Processing {filename}...")
+            total += ingest_file(os.path.join(DATA_DIR, filename), collection)
+    print(f"Done. Stored {total} chunks total.")
 
 if __name__ == "__main__":
     main()

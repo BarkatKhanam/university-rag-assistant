@@ -9,18 +9,55 @@ type Message = {
   seconds?: number;
 };
 
-const API_URL = "http://localhost:8000/ask";
+const API = "http://localhost:8000";
 
 export default function Home() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<"local" | "cloud">("local");
   const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadMsg, setUploadMsg] = useState("");
+  const [docs, setDocs] = useState<string[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
+
+  async function loadDocs() {
+    try {
+      const res = await fetch(`${API}/documents`);
+      const data = await res.json();
+      setDocs(data.documents);
+    } catch {}
+  }
+
+  useEffect(() => {
+    loadDocs();
+  }, []);
+
+  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setUploadMsg(`Processing ${file.name}… this can take a few minutes.`);
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      const res = await fetch(`${API}/upload`, { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Upload failed");
+      setUploadMsg(`Added ${data.filename} (${data.chunks} chunks).`);
+      loadDocs();
+    } catch (err) {
+      setUploadMsg(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
 
   async function sendMessage() {
     const question = input.trim();
@@ -32,7 +69,7 @@ export default function Home() {
 
     const start = performance.now();
     try {
-      const res = await fetch(API_URL, {
+      const res = await fetch(`${API}/ask`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question, mode }),
@@ -59,26 +96,45 @@ export default function Home() {
 
   return (
     <main className="flex h-screen flex-col bg-slate-50 text-slate-900">
-      <header className="flex items-center justify-between border-b bg-white px-6 py-4">
-        <div>
-          <h1 className="text-lg font-semibold">University Policy Assistant</h1>
-          <p className="text-xs text-slate-500">
-            Ask questions about the Academic Calendar &amp; Handbook
-          </p>
-        </div>
-        <div className="flex rounded-lg bg-slate-100 p-1 text-sm">
-          {(["local", "cloud"] as const).map((m) => (
+      <header className="border-b bg-white px-6 py-4">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h1 className="text-lg font-semibold">University Policy Assistant</h1>
+            <p className="text-xs text-slate-500">
+              Documents: {docs.length ? docs.join(", ") : "none yet"}
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/pdf"
+              onChange={handleUpload}
+              className="hidden"
+            />
             <button
-              key={m}
-              onClick={() => setMode(m)}
-              className={`rounded-md px-3 py-1 capitalize transition ${
-                mode === m ? "bg-white shadow font-medium" : "text-slate-500"
-              }`}
+              onClick={() => fileRef.current?.click()}
+              disabled={uploading}
+              className="rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
             >
-              {m === "local" ? "Local (Ollama)" : "Cloud (Groq)"}
+              {uploading ? "Uploading…" : "Upload PDF"}
             </button>
-          ))}
+            <div className="flex rounded-lg bg-slate-100 p-1 text-sm">
+              {(["local", "cloud"] as const).map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setMode(m)}
+                  className={`rounded-md px-3 py-1 transition ${
+                    mode === m ? "bg-white font-medium shadow" : "text-slate-500"
+                  }`}
+                >
+                  {m === "local" ? "Local (Ollama)" : "Cloud (Groq)"}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
+        {uploadMsg && <p className="mt-2 text-xs text-indigo-600">{uploadMsg}</p>}
       </header>
 
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-6">
@@ -97,7 +153,7 @@ export default function Home() {
               className={`max-w-[75%] rounded-2xl px-4 py-3 text-sm ${
                 m.role === "user"
                   ? "bg-indigo-600 text-white"
-                  : "bg-white shadow border"
+                  : "border bg-white shadow"
               }`}
             >
               <p className="whitespace-pre-wrap">{m.text}</p>
@@ -127,7 +183,7 @@ export default function Home() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && sendMessage()}
-            placeholder="Ask about exams, results, attendance…"
+            placeholder="Ask about your documents…"
             className="flex-1 rounded-xl border px-4 py-3 text-sm outline-none focus:border-indigo-500"
           />
           <button
